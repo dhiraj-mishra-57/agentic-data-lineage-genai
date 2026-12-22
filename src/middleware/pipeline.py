@@ -66,18 +66,34 @@ class MiddlewarePipeline:
             self._record(session, "tool_denied", {"tool": tool_name, "reason": "not_in_allowlist"})
             return {"error": f"Tool '{tool_name}' is not permitted for role '{session.caller_role}'."}
 
+
         arg_check = self.custom.check_tool_args(tool_name, args)
         if not arg_check.allowed:
             self._record(session, "tool_rejected", {"tool": tool_name, "reasons": arg_check.reasons})
             return {"error": "; ".join(arg_check.reasons)}
 
+
         start = time.perf_counter()
-        result = self.tools[tool_name](args)
+        raw_result = self.tools[tool_name](args)
         elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
 
-        self._harvest_observations(session, result)
-        self._record(session, "tool_ok", {"tool": tool_name, "elapsed_ms": elapsed_ms})
-        return result
+
+        role_tags_cfg = self.config.get("middleware", {}).get("role_allowed_tags")
+        masked_result = self.custom.mask_tool_payload(session.caller_role, raw_result, role_tags_cfg)
+
+
+        # Harvest citations/tags from raw_result for HITL/grounding, while returning masked_result to LLM
+        self._harvest_observations(session, raw_result)
+        self._record(
+            session,
+            "tool_ok",
+            {
+                "tool": tool_name,
+                "elapsed_ms": elapsed_ms,
+                "citations_count": len(raw_result.get("citations", [])) if isinstance(raw_result, dict) else 0,
+            },
+        )
+        return masked_result
 
     def post_llm(self, session: MiddlewareSession, draft_response: str) -> dict[str, Any]:
         custom_res = self.custom.check_output(
@@ -119,16 +135,21 @@ class MiddlewarePipeline:
 
     @staticmethod
     def _harvest_observations(session: MiddlewareSession, payload: Any) -> None:
-        if isinstance(payload, dict):
-            for key in ("node_id", "source", "canonical"):
-                val = payload.get(key)
-                if isinstance(val, str) and ":" in val:
-                    session.observed_node_ids.add(val)
-            tags = payload.get("tags")
-            if isinstance(tags, list):
-                session.observed_tags.update(str(t) for t in tags)
-            for v in payload.values():
-                MiddlewarePipeline._harvest_observations(session, v)
-        elif isinstance(payload, list):
-            for item in payload:
-                MiddlewarePipeline._harvest_observations(session, item)
+        if not isinstance(payload, dict):
+            return
+
+
+        citations = payload.get("citations")
+        if isinstance(citations, list):
+            session.observed_node_ids.update(str(c) for c in citations if isinstance(c, str))
+
+
+        for key in ("source", "canonical", "node_id"):
+            val = payload.get(key)
+            if isinstance(val, str) and ":" in val:
+                session.observed_node_ids.add(val)
+
+
+        tags = payload.get("tags")
+        if isinstance(tags, list):
+            session.observed_tags.update(str(t) for t in tags if isinstance(t, str))

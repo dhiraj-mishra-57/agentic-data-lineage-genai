@@ -1,0 +1,61 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-lint:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run Ruff lint check
+        run: ruff check src tests
+
+      - name: Validate expanded lineage fixture
+        run: |
+          python - <<'EOF'
+          import json
+          from pathlib import Path
+
+          fixture_path = Path("data/lineage_fixture_expanded.json")
+          data = json.loads(fixture_path.read_text(encoding="utf-8"))
+          nodes = data["nodes"]
+          edges = data["edges"]
+          node_ids = {n["id"] for n in nodes}
+
+          assert len(nodes) >= 50, f"Expected >=50 nodes, got {len(nodes)}"
+          for e in edges:
+              assert e["src"] in node_ids, f"Missing edge src: {e['src']}"
+              assert e["dst"] in node_ids, f"Missing edge dst: {e['dst']}"
+          print(f"Fixture valid: {len(nodes)} nodes, {len(edges)} edges")
+          EOF
+
+      - name: Run pytest guardrail & middleware suite
+        env:
+          AWS_DEFAULT_REGION: us-east-1
+          AWS_ACCESS_KEY_ID: test
+          AWS_SECRET_ACCESS_KEY: test
+        run: pytest -v
