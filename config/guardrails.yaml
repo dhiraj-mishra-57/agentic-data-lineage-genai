@@ -1,0 +1,25 @@
+version: 1
+budget_mode: "credit_160_mvp"
+
+bedrock_guardrail:
+  # Flip true once created in AWS Console/CLI
+  enabled: false
+  guardrail_id: ""
+  guardrail_version: DRAFT
+  source: INPUT_AND_OUTPUT
+
+custom_guardrails:
+  require_tool_citations: true
+  abstain_on_missing_node: true
+  block_write_or_ddl_intents: true
+  max_trace_hops: 5
+  redact_patterns:
+    0: (?i)bearer\\s+[a-z0-9._-]+
+    1: \\b\\d{3}[- ]?\\d{3}[- ]?\\d{3}\\b
+
+middleware:
+  audit_stdout: true
+  fail_closed_on_policy_error: true
+  hitl_required_tags:
+  0: REGULATORY
+  1: HIGH_SEVERITY

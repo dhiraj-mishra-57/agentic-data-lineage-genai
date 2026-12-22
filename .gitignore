@@ -1,0 +1,8 @@
+__pychache__/
+*.py[cod]
+.venv
+.env
+*.tfstate*
+.aws-sam/
+eval_results/
+data/*
