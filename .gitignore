@@ -6,3 +6,4 @@ __pychache__/
 .aws-sam/
 eval_results/
 data/*
+commdataiq_mvp.egg-info/*
